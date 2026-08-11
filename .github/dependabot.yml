@@ -1,26 +1,49 @@
 version: 2
+
 updates:
-  - package-ecosystem: "pip"
-    directory: "/"
+  # Grouped so that routine maintenance arrives as one reviewable pull request
+  # rather than one per dependency. Ungrouped, this configuration opened four
+  # separate PRs within a minute of the repository being created.
+  - package-ecosystem: pip
+    directory: /
     schedule:
-      interval: "weekly"
+      interval: weekly
     open-pull-requests-limit: 5
     labels:
-      - "dependencies"
-      - "automated"
+      - dependencies
+      - automated
+    groups:
+      python-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    # Majors are left ungrouped deliberately: those are the ones that break
+    # things, and each deserves to be read on its own.
 
-  - package-ecosystem: "docker"
-    directory: "/"
+  - package-ecosystem: github-actions
+    directory: /
     schedule:
-      interval: "weekly"
+      interval: monthly
     labels:
-      - "dependencies"
-      - "docker"
+      - dependencies
+      - ci
+    groups:
+      github-actions:
+        patterns: ["*"]
 
-  - package-ecosystem: "github-actions"
-    directory: "/"
+  - package-ecosystem: docker
+    directory: /
     schedule:
-      interval: "weekly"
+      interval: monthly
     labels:
-      - "dependencies"
-      - "ci"
+      - dependencies
+      - docker
+    # The base image tracks the minimum supported Python, so a bump here changes
+    # what the project claims to support. CI installs Python via setup-python and
+    # never builds the image, so it cannot validate such a change: a PR bumping
+    # the image will go green without having exercised anything. Add the new
+    # version to the test matrix first.
+    ignore:
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor

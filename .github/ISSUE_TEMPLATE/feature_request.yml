@@ -1,0 +1,62 @@
+name: Feature request
+description: Propose a capability or a change in behaviour
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [roadmap](https://github.com/CHIMERA1B/QMesha/blob/main/ROADMAP.md)
+        first — the idea may already be planned, or explicitly ruled out with a
+        reason worth arguing with.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: >
+        Describe the situation you are actually in, rather than the solution you
+        have in mind. A concrete case is far more useful than a general principle.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like it to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What else did you consider?
+      description: >
+        Including approaches you rejected, and why. This often matters more than
+        the proposal itself.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which area does this touch?
+      options:
+        - Governance and policy enforcement
+        - Council deliberation
+        - MCP client or server
+        - Memory and the knowledge wiki
+        - AutoResearch and benchmarking
+        - Orchestration
+        - Documentation
+        - Other
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: scope-check
+    attributes:
+      label: Scope
+      options:
+        - label: >
+            I have read the note in GOVERNANCE.md on changes that weaken human
+            oversight, and this proposal does not remove a human from a decision
+            that spends money or modifies the system.
+          required: false

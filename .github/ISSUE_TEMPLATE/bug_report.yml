@@ -1,0 +1,73 @@
+name: Bug report
+description: Something behaves differently from what the documentation says
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing, please check the [implementation status
+        table](https://github.com/CHIMERA1B/QMesha#implementation-status). Several
+        modules ship as modelled interfaces rather than working integrations, and
+        those returning simulated results are behaving as documented rather than
+        incorrectly.
+
+  - type: textarea
+    id: expected-and-actual
+    attributes:
+      label: What happened, and what did you expect instead?
+      placeholder: |
+        A spend of $3.00 was permitted even though QMESHA_MAX_SPEND_PER_ACTION_USD
+        was set to $1.00. I expected it to be denied.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can this be reproduced?
+      description: >
+        A failing test, or a script we can run, is the most useful thing you can
+        provide. Include the configuration that mattered.
+      render: shell
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: QMesha version or commit
+      placeholder: "0.1.0, or a commit SHA"
+    validations:
+      required: true
+
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      placeholder: "3.11.7"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: degraded
+    attributes:
+      label: Was a model credential configured?
+      description: >
+        Without QMESHA_LLM_API_KEY, reasoning falls back to keyword heuristics and
+        responses are flagged `degraded`. This changes behaviour substantially, so
+        it is usually the first thing worth ruling out. `qmesha status` reports it.
+      options:
+        - "Yes, a credential was configured"
+        - "No, running in degraded mode"
+        - "Not sure"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: >
+        Set QMESHA_LOG_LEVEL=DEBUG for more detail. Please remove any credentials
+        before pasting.
+      render: shell
