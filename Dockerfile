@@ -4,7 +4,7 @@
 # ═══════════════════════════════════════════════════════════════
 
 # ── Stage 1: Builder ──────────────────────────────────────────
-FROM python:3.11-slim as builder
+FROM python:3.14-slim as builder
 
 WORKDIR /build
 
@@ -18,7 +18,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # ── Stage 2: Production ──────────────────────────────────────
-FROM python:3.11-slim as production
+FROM python:3.14-slim as production
 
 # Security: run as non-root
 RUN groupadd -r qmesha && useradd -r -g qmesha -d /app -s /sbin/nologin qmesha
