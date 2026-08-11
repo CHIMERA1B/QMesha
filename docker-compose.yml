@@ -1,0 +1,92 @@
+# ═══════════════════════════════════════════════════════════════
+# QMesha v1.0 — Docker Compose Production Stack
+# ═══════════════════════════════════════════════════════════════
+
+services:
+  # ── QMesha Platform MCP Server ─────────────────────────────
+  qmesha:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: qmesha-platform
+    ports:
+      - "8402:8402"
+    environment:
+      - QMESHA_LOG_LEVEL=INFO
+      - QMESHA_MCP_SERVER_HOST=0.0.0.0
+      - QMESHA_MCP_SERVER_PORT=8402
+      - QMESHA_REDIS_URL=redis://redis:6379/0
+      - QMESHA_CHROMA_PERSIST_DIR=/app/data/chroma
+      - QMESHA_OBSIDIAN_VAULT_PATH=/app/data/vault
+      # Required. The server refuses requests with HTTP 503 rather than serving
+      # them anonymously, because these endpoints spend money and run
+      # orchestration. Set it in .env; there is deliberately no default.
+      - QMESHA_MCP_API_KEY=${QMESHA_MCP_API_KEY:?set QMESHA_MCP_API_KEY in .env}
+      # Reasoning degrades to keyword heuristics without this, and responses are
+      # flagged accordingly. The stack still starts.
+      - QMESHA_LLM_API_KEY=${QMESHA_LLM_API_KEY:-}
+    env_file:
+      - .env
+    volumes:
+      - qmesha-data:/app/data
+      - qmesha-logs:/app/logs
+      - vault-data:/app/data/vault
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8402/health').raise_for_status()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: "2.0"
+        reservations:
+          memory: 512M
+          cpus: "0.5"
+
+  # ── Redis (Cache + Message Queue) ──────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: qmesha-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── ChromaDB (Vector Store) ────────────────────────────────
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: qmesha-chromadb
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma-data:/chroma/chroma
+    environment:
+      - ANONYMIZED_TELEMETRY=false
+      - ALLOW_RESET=false
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  qmesha-data:
+  qmesha-logs:
+  vault-data:
+  redis-data:
+  chroma-data:

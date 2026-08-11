@@ -1,0 +1,6 @@
+{
+  "graph:open": [{ "modifiers": ["Mod", "Shift"], "key": "G" }],
+  "global-search:open": [{ "modifiers": ["Mod", "Shift"], "key": "F" }],
+  "switcher:open": [{ "modifiers": ["Mod"], "key": "O" }],
+  "app:toggle-left-sidebar": [{ "modifiers": ["Mod"], "key": "B" }]
+}

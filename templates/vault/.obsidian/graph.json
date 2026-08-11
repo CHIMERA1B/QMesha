@@ -1,0 +1,43 @@
+{
+  "collapse-filter": false,
+  "search": "",
+  "showTags": true,
+  "showAttachments": false,
+  "hideUnresolved": false,
+  "showOrphans": true,
+  "collapse-color-groups": false,
+  "colorGroups": [
+    {
+      "query": "path:Councils",
+      "color": { "a": 1, "rgb": 5046016 }
+    },
+    {
+      "query": "path:Deals",
+      "color": { "a": 1, "rgb": 16744448 }
+    },
+    {
+      "query": "path:Experiments",
+      "color": { "a": 1, "rgb": 65280 }
+    },
+    {
+      "query": "path:Knowledge",
+      "color": { "a": 1, "rgb": 255 }
+    },
+    {
+      "query": "path:Self_Improvement",
+      "color": { "a": 1, "rgb": 16711935 }
+    }
+  ],
+  "collapse-display": false,
+  "showArrow": true,
+  "textFadeMultiplier": 0,
+  "nodeSizeMultiplier": 1.1,
+  "lineSizeMultiplier": 1,
+  "collapse-forces": true,
+  "centerStrength": 0.5,
+  "repelStrength": 10,
+  "linkStrength": 1,
+  "linkDistance": 250,
+  "scale": 1,
+  "close": false
+}
