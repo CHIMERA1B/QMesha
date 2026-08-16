@@ -96,18 +96,36 @@ async def call_mcp_with_metering(
     max_cost_usd: float | None = None,
 ) -> dict[str, Any]:
     """
-    Invoke an MCP tool with automatic metering and x402 payment.
+    Invoke a tool on a configured MCP server, governed by the policy engine.
+
+    The policy check happens **before** the call is dispatched. Ordering is the
+    whole point: a limit evaluated after execution is not a limit, because the
+    money is already committed and any side effect has already happened. A refused
+    call therefore never reaches the downstream server.
+
+    ``max_cost_usd`` narrows the budget for this call only. It cannot widen it: the
+    configured per-action limit and cumulative ceiling are evaluated independently,
+    so a caller asking to spend more than the operator allows is still refused.
 
     Args:
-        mcp_id: The MCP server/tool identifier.
-        tool_name: Name of the specific tool to call.
-        parameters: Tool input parameters.
-        caller_id: Identifier of the calling agent.
-        max_cost_usd: Maximum acceptable cost for this call.
+        mcp_id: Name of a configured MCP server.
+        tool_name: Name of the tool to invoke on that server.
+        parameters: Arguments for the downstream tool.
+        caller_id: Identifier of the calling agent, used for budget accounting.
+        max_cost_usd: Optional tighter ceiling for this call.
 
     Returns:
-        Dict with tool result, cost, and metering receipt.
+        On success, the tool result with a metering receipt. On refusal, a payload
+        whose ``status`` is ``"denied"`` and whose ``reason`` names the limit that
+        applied. Refusals cost nothing and are absent from the caller's ledger.
     """
+    from qmesha.policy_engine import PolicyAction, get_policy_engine
+    from qmesha.tools.commerce_tools import (
+        BudgetExceededError,
+        get_budget_status,
+        meter_usage,
+    )
+
     call_id = str(uuid.uuid4())
     logger.info(
         "mcp_call_started",
@@ -116,11 +134,53 @@ async def call_mcp_with_metering(
         tool_name=tool_name,
     )
 
-    # Check cost policy
-    if max_cost_usd is None:
-        max_cost_usd = settings.max_spend_per_action_usd
+    # The price is not known until the call returns, so govern against the
+    # caller's declared ceiling, falling back to the configured per-action limit.
+    # Estimating with the ceiling is the conservative choice: it can refuse a call
+    # that would have been cheap, but it cannot let an expensive one through.
+    estimated_cost_usd = (
+        max_cost_usd if max_cost_usd is not None else settings.max_spend_per_action_usd
+    )
 
-    # Execute the MCP call
+    # The caller's accumulated spend must be part of the pre-dispatch evaluation,
+    # not just the cost of this call in isolation. Without it the cumulative
+    # ceiling can only complain after the fact, which defeats its purpose: its
+    # whole job is to catch a large spend split into individually-permissible
+    # pieces, and by the time the call has run the money is gone.
+    budget = await get_budget_status(caller_id)
+    cumulative_spend_usd = float(budget.get("total_spent_usd", 0.0))
+
+    engine = get_policy_engine()
+    decision = await engine.evaluate(
+        action=PolicyAction.COMMERCE.value,
+        estimated_cost_usd=estimated_cost_usd,
+        context={
+            "caller_id": caller_id,
+            "mcp_id": mcp_id,
+            "tool_name": tool_name,
+            "call_id": call_id,
+            "cumulative_spend_usd": cumulative_spend_usd,
+        },
+    )
+
+    if decision.denied or decision.requires_approval:
+        logger.warning(
+            "mcp_call_refused",
+            call_id=call_id,
+            mcp_id=mcp_id,
+            tool_name=tool_name,
+            estimated_cost_usd=estimated_cost_usd,
+            requires_approval=decision.requires_approval,
+            reason=decision.reason,
+        )
+        return {
+            "call_id": call_id,
+            "status": "pending_approval" if decision.requires_approval else "denied",
+            "reason": decision.reason,
+            "policy": decision.to_dict(),
+            "cost_usd": 0.0,
+        }
+
     try:
         result = await _execute_mcp_call(mcp_id, tool_name, parameters)
     except Exception as e:
@@ -132,8 +192,43 @@ async def call_mcp_with_metering(
             "cost_usd": 0,
         }
 
-    # Calculate cost and create metering receipt
     cost_usd = result.get("cost_usd", 0.01)
+
+    # A downstream server may charge more than it quoted, so re-check the actual
+    # figure. The call has already run and cannot be undone, but recording the
+    # overage against the budget keeps the ledger honest and lets the cumulative
+    # ceiling stop the next one.
+    if max_cost_usd is not None and cost_usd > max_cost_usd:
+        logger.warning(
+            "mcp_call_exceeded_declared_ceiling",
+            call_id=call_id,
+            cost_usd=cost_usd,
+            max_cost_usd=max_cost_usd,
+        )
+
+    try:
+        metering = await meter_usage(
+            service_id=f"mcp:{mcp_id}/{tool_name}",
+            units=1,
+            unit_cost_usd=cost_usd,
+            caller_id=caller_id,
+            metadata={"call_id": call_id, "mcp_id": mcp_id, "tool_name": tool_name},
+        )
+    except BudgetExceededError as e:
+        # The spend is recorded as refused rather than silently absorbed. The
+        # result is still returned, because withholding output the caller has
+        # already been charged nothing for would waste the work without adding
+        # any protection.
+        logger.warning("mcp_call_spend_refused", call_id=call_id, error=str(e))
+        return {
+            "call_id": call_id,
+            "status": "denied",
+            "reason": str(e),
+            "policy": e.decision,
+            "result": result.get("data"),
+            "cost_usd": 0.0,
+        }
+
     receipt = {
         "call_id": call_id,
         "mcp_id": mcp_id,
@@ -142,6 +237,7 @@ async def call_mcp_with_metering(
         "cost_usd": cost_usd,
         "timestamp": datetime.now(UTC).isoformat(),
         "x402_tx_hash": result.get("tx_hash"),
+        "metering_id": metering.get("usage_id"),
     }
 
     logger.info("mcp_call_completed", call_id=call_id, cost_usd=cost_usd)

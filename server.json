@@ -1,0 +1,88 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.chimera1b/qmesha",
+  "title": "QMesha",
+  "description": "Governed MCP tool use: spend limits that refuse, audited decisions, local-first memory",
+  "version": "0.1.0",
+  "websiteUrl": "https://github.com/CHIMERA1B/QMesha",
+  "repository": {
+    "url": "https://github.com/CHIMERA1B/QMesha",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "qmesha",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "QMESHA_LLM_API_KEY",
+          "description": "API key for an OpenAI-compatible endpoint. Without it, multi-role deliberation falls back to keyword heuristics, abstains rather than approving, and flags every decision as degraded.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "QMESHA_LLM_BASE_URL",
+          "description": "Base URL of the OpenAI-compatible endpoint. Defaults to the OpenAI API.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string",
+          "default": "https://api.openai.com/v1"
+        },
+        {
+          "name": "QMESHA_LLM_MODEL",
+          "description": "Model used for deliberation and hypothesis generation.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string",
+          "default": "gpt-4o"
+        },
+        {
+          "name": "QMESHA_OBSIDIAN_VAULT_PATH",
+          "description": "Directory for the local-first Markdown knowledge vault. Plain .md files with YAML frontmatter and wiki-links, readable and editable without QMesha.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "filepath",
+          "default": "./data/vault"
+        },
+        {
+          "name": "QMESHA_MAX_SPEND_PER_ACTION_USD",
+          "description": "Per-call ceiling. A priced tool call above this is refused and nothing is charged.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "number",
+          "default": "10.0"
+        },
+        {
+          "name": "QMESHA_MAX_CUMULATIVE_SPEND_USD",
+          "description": "Total ceiling across a session, so many small calls cannot add up past the budget.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "number",
+          "default": "100.0"
+        },
+        {
+          "name": "QMESHA_HUMAN_APPROVAL_THRESHOLD_USD",
+          "description": "Spend above this is escalated for human approval instead of proceeding.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "number",
+          "default": "5.0"
+        },
+        {
+          "name": "QMESHA_MCP_SERVERS",
+          "description": "JSON object mapping a server name to its launch command or URL, for downstream MCP servers QMesha discovers and calls through its governance layer.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string",
+          "default": "{}"
+        }
+      ]
+    }
+  ]
+}

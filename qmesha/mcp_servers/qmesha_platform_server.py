@@ -129,9 +129,25 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "parameters": {
             "type": "object",
             "properties": {
-                "capability_needed": {"type": "string", "description": "What capability you need"},
-                "max_results": {"type": "integer", "default": 10},
-                "max_price_usd": {"type": "number", "description": "Price ceiling per call"},
+                "capability_needed": {
+                    "type": "string",
+                    "description": (
+                        "Natural-language description of the capability sought, for example "
+                        "'convert an image to greyscale'. Matched against each candidate "
+                        "tool's name and description."
+                    ),
+                },
+                "max_results": {
+                    "type": "integer",
+                    "description": "Maximum number of ranked matches to return.",
+                    "default": 10,
+                    "minimum": 1,
+                },
+                "max_price_usd": {
+                    "type": "number",
+                    "description": "Exclude tools priced above this per call.",
+                    "minimum": 0,
+                },
             },
             "required": ["capability_needed"],
         },
@@ -152,9 +168,32 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "parameters": {
             "type": "object",
             "properties": {
-                "mcp_id": {"type": "string"},
-                "tool_name": {"type": "string"},
-                "parameters": {"type": "object"},
+                "mcp_id": {
+                    "type": "string",
+                    "description": (
+                        "Name of a configured MCP server, as registered in "
+                        "QMESHA_MCP_SERVERS. Call find_optimal_mcps first if unknown."
+                    ),
+                },
+                "tool_name": {
+                    "type": "string",
+                    "description": "Name of the tool to invoke on that server.",
+                },
+                "parameters": {
+                    "type": "object",
+                    "description": (
+                        "Arguments for the downstream tool, matching its own input schema."
+                    ),
+                },
+                "max_cost_usd": {
+                    "type": "number",
+                    "description": (
+                        "Optional spend cap for this call. Applied in addition to the "
+                        "configured per-action limit and cumulative ceiling, never instead "
+                        "of them: a caller may tighten the budget but cannot raise it."
+                    ),
+                    "minimum": 0,
+                },
             },
             "required": ["mcp_id", "tool_name", "parameters"],
         },
@@ -213,10 +252,29 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "parameters": {
             "type": "object",
             "properties": {
-                "title": {"type": "string"},
-                "content": {"type": "string"},
-                "folder": {"type": "string", "default": ""},
-                "tags": {"type": "array", "items": {"type": "string"}},
+                "title": {
+                    "type": "string",
+                    "description": (
+                        "Note title. Also determines the filename, with spaces replaced by "
+                        "underscores, so it must be usable as a path component."
+                    ),
+                },
+                "content": {
+                    "type": "string",
+                    "description": (
+                        "Markdown body. [[Double-bracketed]] references become graph edges."
+                    ),
+                },
+                "folder": {
+                    "type": "string",
+                    "description": "Optional subdirectory within the vault.",
+                    "default": "",
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Tags written into the YAML frontmatter.",
+                },
             },
             "required": ["title", "content"],
         },
@@ -235,9 +293,20 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "parameters": {
             "type": "object",
             "properties": {
-                "query": {"type": "string"},
-                "max_results": {"type": "integer", "default": 10},
-                "folder_filter": {"type": "string"},
+                "query": {
+                    "type": "string",
+                    "description": "Search terms matched against note titles and body text.",
+                },
+                "max_results": {
+                    "type": "integer",
+                    "description": "Maximum number of notes to return.",
+                    "default": 10,
+                    "minimum": 1,
+                },
+                "folder_filter": {
+                    "type": "string",
+                    "description": "Restrict the search to a single vault subdirectory.",
+                },
             },
             "required": ["query"],
         },
@@ -318,8 +387,24 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "parameters": {
             "type": "object",
             "properties": {
-                "topic": {"type": "string"},
-                "council_size": {"type": "integer", "default": 5},
+                "topic": {
+                    "type": "string",
+                    "description": (
+                        "The proposal to evaluate. State it concretely, including any amount "
+                        "or irreversible step involved, since each role reasons only from "
+                        "this text."
+                    ),
+                },
+                "council_size": {
+                    "type": "integer",
+                    "description": (
+                        "How many of the six roles to seat. Fewer roles costs less and "
+                        "returns sooner, at the price of narrower scrutiny."
+                    ),
+                    "default": 5,
+                    "minimum": 1,
+                    "maximum": 6,
+                },
             },
             "required": ["topic"],
         },
