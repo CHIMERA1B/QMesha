@@ -1,47 +1,40 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-*.egg-info/
-dist/
-build/
-.eggs/
 
-# Virtual environments
-.venv/
-venv/
-ENV/
-
-# Testing
-.pytest_cache/
-.coverage
-htmlcov/
-coverage.xml
-
-# Type checking / Linting
-.mypy_cache/
-.ruff_cache/
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
+# ChromaDB
+# Data directories (created at runtime)
 # Environment
+# IDE
+# OS
+# Python
+# Testing
+# Type checking / Linting
+# Virtual environments
+*$py.class
+*.db
+*.egg-info/
+*.py[cod]
+*.so
+*.swo
+*.swp
+.DS_Store
+.chroma_db/
+.coverage
+.eggs/
 .env
 .env.local
 .env.production
-
-# Data directories (created at runtime)
-data/
-logs/
-*.db
-
-# ChromaDB
-.chroma_db/
-
-# OS
-.DS_Store
+.idea/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.venv/
+.vscode/
+ENV/
 Thumbs.db
+__pycache__/
+build/
+coverage.xml
+data/
+dist/
+htmlcov/
+logs/
+venv/

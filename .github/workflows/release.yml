@@ -1,0 +1,198 @@
+name: Release
+
+# Publishes to PyPI and the official MCP Registry when a version tag is pushed.
+#
+# Both steps use OIDC rather than long-lived tokens. No credential is stored in
+# the repository: PyPI verifies the workflow identity through Trusted Publishing,
+# and the MCP Registry accepts the same GitHub identity, which is what authorises
+# the `io.github.chimera1b/*` namespace. That also avoids the interactive
+# device-code flow `mcp-publisher login github` would otherwise require.
+#
+# One-time setup on PyPI, at https://pypi.org/manage/account/publishing/:
+#   PyPI project name: qmesha
+#   Owner:             CHIMERA1B
+#   Repository:        QMesha
+#   Workflow:          release.yml
+#   Environment:       pypi
+# The publish job below will fail with an authentication error until that
+# publisher exists, which is the intended behaviour: it is better to fail loudly
+# than to fall back to an unverified credential.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    # A tag is permanent and PyPI versions are immutable, so the gate runs before
+    # anything is published rather than alongside it.
+    name: Verify before publishing
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint
+        run: |
+          python -m ruff check qmesha/ tests/
+          python -m ruff format --check qmesha/ tests/
+
+      - name: Type check
+        run: python -m mypy qmesha/
+
+      - name: Test
+        run: python -m pytest --no-cov
+
+      - name: Confirm the tag matches the package version
+        # A tag that disagrees with pyproject.toml would publish a version nobody
+        # can correlate with the source, so treat the mismatch as fatal.
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG="${GITHUB_REF#refs/tags/v}"
+          PKG=$(python -c "import tomllib,pathlib; \
+            print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])")
+          echo "tag=$TAG package=$PKG"
+          if [ "$TAG" != "$PKG" ]; then
+            echo "::error::Tag v$TAG does not match project version $PKG"
+            exit 1
+          fi
+
+      - name: Confirm the registry manifest agrees with the package
+        run: |
+          python - <<'PY'
+          import json, pathlib, tomllib
+
+          manifest = json.loads(pathlib.Path("server.json").read_text())
+          project = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]
+
+          errors = []
+          if manifest["version"] != project["version"]:
+              errors.append(
+                  f"server.json version {manifest['version']} != "
+                  f"pyproject version {project['version']}"
+              )
+          for package in manifest.get("packages", []):
+              if package["registryType"] == "pypi" and package["identifier"] != project["name"]:
+                  errors.append(
+                      f"server.json pypi identifier {package['identifier']!r} != "
+                      f"package name {project['name']!r}"
+                  )
+              if package.get("version") and package["version"] != project["version"]:
+                  errors.append(
+                      f"server.json package version {package['version']} != "
+                      f"pyproject version {project['version']}"
+                  )
+          if len(manifest["description"]) > 100:
+              errors.append("server.json description exceeds the registry's 100-character limit")
+
+          # The registry verifies PyPI ownership by looking for this marker in the
+          # published long description, so a missing marker fails publication
+          # after the release is already irreversible on PyPI.
+          readme = pathlib.Path("README.md").read_text()
+          if f"mcp-name: {manifest['name']}" not in readme:
+              errors.append(f"README.md is missing the ownership marker 'mcp-name: {manifest['name']}'")
+
+          if errors:
+              for error in errors:
+                  print(f"::error::{error}")
+              raise SystemExit(1)
+          print("server.json, pyproject.toml and README.md agree")
+          PY
+
+  build:
+    name: Build distributions
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Build
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+
+      - name: Check metadata renders on PyPI
+        run: |
+          pip install twine
+          python -m twine check dist/*
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    name: Publish to PyPI
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # required for Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  registry:
+    name: Publish to the MCP Registry
+    needs: pypi
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # authorises the io.github.chimera1b/* namespace
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install mcp-publisher
+        run: |
+          set -euo pipefail
+          VERSION=$(curl -fsSL https://api.github.com/repos/modelcontextprotocol/registry/releases/latest \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'].lstrip('v'))")
+          echo "mcp-publisher $VERSION"
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/v${VERSION}/mcp-publisher_${VERSION}_linux_amd64.tar.gz" \
+            | tar xz mcp-publisher
+          ./mcp-publisher --version
+
+      - name: Wait for the release to appear on PyPI
+        # The registry validates that the declared artifact exists, and PyPI's
+        # index lags publication by a few seconds.
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF#refs/tags/v}"
+          for attempt in $(seq 1 30); do
+            if curl -fsSL "https://pypi.org/pypi/qmesha/${TAG}/json" >/dev/null 2>&1; then
+              echo "qmesha ${TAG} is on PyPI"
+              exit 0
+            fi
+            echo "attempt ${attempt}: not indexed yet"
+            sleep 10
+          done
+          echo "::error::qmesha ${TAG} did not appear on PyPI within five minutes"
+          exit 1
+
+      - name: Publish
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
