@@ -100,6 +100,9 @@ class ToolDefinition(BaseModel):
     parameters: dict[str, Any]
     price_per_call_usd: float = 0.0
     category: str = "general"
+    # "live" or "modelled". Exposed so a caller can filter out tools whose
+    # external integrations are not built rather than discovering it at runtime.
+    implementation: str = "live"
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -107,10 +110,22 @@ class ToolDefinition(BaseModel):
 # ═══════════════════════════════════════════════════════════════
 
 
+# Each entry carries an `implementation` field so that a caller selecting a tool
+# knows what it will get. "live" tools perform real work; "modelled" tools return
+# representative shapes from modules whose external integrations are not built
+# (see the implementation status table in README.md). Directories score listings on
+# description quality and agents choose tools by reading them, so a modelled tool
+# that advertises itself as working is a defect in the listing, not a detail.
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "find_optimal_mcps",
-        "description": "Search across MCP marketplaces for tools matching a capability need.",
+        "description": (
+            "Discover tools on configured MCP servers by querying each server's tools/list "
+            "and ranking results against a capability description. Returns matching tool "
+            "names, their input schemas, and a relevance score. Use this before "
+            "call_mcp_with_metering when the specific tool name is not known in advance."
+        ),
+        "implementation": "live",
         "parameters": {
             "type": "object",
             "properties": {
@@ -125,7 +140,15 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "call_mcp_with_metering",
-        "description": "Invoke an MCP tool with automatic metering and x402 payment.",
+        "description": (
+            "Invoke a tool on a configured MCP server, routing the call through the policy "
+            "engine first so that per-action limits, the cumulative spend ceiling, and the "
+            "human-approval threshold are enforced before execution. Returns the tool's "
+            "content and structured output, or a refusal explaining which limit applied. "
+            "A refused call is not recorded against the caller's budget. Note: the x402 "
+            "cryptocurrency settlement path is modelled, so no payment is actually sent."
+        ),
+        "implementation": "live",
         "parameters": {
             "type": "object",
             "properties": {
@@ -140,7 +163,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "create_agent_inbox",
-        "description": "Create a new AgentMail inbox for agent-to-agent communication.",
+        "description": (
+            "MODELLED, NOT IMPLEMENTED: returns a representative inbox record without "
+            "contacting AgentMail. No inbox is created and no mail can be received. "
+            "Present so the interface can be reviewed; do not rely on it."
+        ),
+        "implementation": "modelled",
         "parameters": {
             "type": "object",
             "properties": {
@@ -154,7 +182,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "send_agent_message",
-        "description": "Send a message between agents via AgentMail.",
+        "description": (
+            "MODELLED, NOT IMPLEMENTED: returns a representative send receipt without "
+            "contacting AgentMail. No message is delivered. Present so the interface can "
+            "be reviewed; do not rely on it."
+        ),
+        "implementation": "modelled",
         "parameters": {
             "type": "object",
             "properties": {
@@ -170,7 +203,13 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "create_wiki_page",
-        "description": "Create a page in the QMesha Obsidian Wiki knowledge graph.",
+        "description": (
+            "Write a Markdown note into the local vault, with YAML frontmatter, tags, and "
+            "[[wikilinks]] that are parsed into the backlink graph. The file is the source "
+            "of truth and remains readable without QMesha. Returns the path written. Use "
+            "this to persist findings that later runs should be able to retrieve."
+        ),
+        "implementation": "live",
         "parameters": {
             "type": "object",
             "properties": {
@@ -186,7 +225,13 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "query_wiki_graph",
-        "description": "Search the Obsidian Wiki knowledge graph.",
+        "description": (
+            "Search the local Markdown vault by content and wikilink structure, optionally "
+            "restricted to a folder. Returns matching note titles, paths, excerpts, and "
+            "linked neighbours. Use this to recover prior context before reasoning, rather "
+            "than re-deriving it."
+        ),
+        "implementation": "live",
         "parameters": {
             "type": "object",
             "properties": {
@@ -201,7 +246,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "source_agentic_deals",
-        "description": "Source investment deals from the agentic VC pipeline.",
+        "description": (
+            "MODELLED, NOT IMPLEMENTED: returns representative deal records from a fixed "
+            "sample rather than any real pipeline or data source. Present so the interface "
+            "can be reviewed; do not rely on it for any decision."
+        ),
+        "implementation": "modelled",
         "parameters": {
             "type": "object",
             "properties": {
@@ -216,7 +266,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "negotiate_terms",
-        "description": "Negotiate investment terms for a deal.",
+        "description": (
+            "MODELLED, NOT IMPLEMENTED: returns a representative counter-terms structure "
+            "without performing any negotiation or contacting a counterparty. Present so "
+            "the interface can be reviewed; do not rely on it for any decision."
+        ),
+        "implementation": "modelled",
         "parameters": {
             "type": "object",
             "properties": {
@@ -230,7 +285,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "create_subscription_intent",
-        "description": "Create a subscription for QMesha platform access.",
+        "description": (
+            "MODELLED, NOT IMPLEMENTED: returns a representative subscription intent "
+            "without creating a Stripe subscription or charging anything. Present so the "
+            "interface can be reviewed; do not rely on it."
+        ),
+        "implementation": "modelled",
         "parameters": {
             "type": "object",
             "properties": {
@@ -245,7 +305,16 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "name": "deliberate",
-        "description": "Convene the QMeshaCouncil for multi-agent deliberation on a topic.",
+        "description": (
+            "Convene up to six role-conditioned reasoners (strategist, technical evaluator, "
+            "risk analyst, market researcher, financial analyst, ethics reviewer) to "
+            "evaluate a proposal independently under configurable quorum and consensus "
+            "thresholds. Returns each role's vote, confidence, and reasoning, plus the "
+            "aggregate outcome. Every vote records whether a model or a keyword fallback "
+            "produced it; a decision containing any fallback vote is flagged degraded with "
+            "capped confidence. Requires an LLM credential to reason substantively."
+        ),
+        "implementation": "live",
         "parameters": {
             "type": "object",
             "properties": {
@@ -352,7 +421,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="QMesha Platform MCP Server",
     description="Model Context Protocol server for the QMesha agentic platform",
-    version="1.0.0",
+    version=settings.version,
     lifespan=lifespan,
 )
 

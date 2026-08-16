@@ -368,9 +368,11 @@ class TestStreamableHTTPConformance:
         assert headers["MCP-Protocol-Version"] == PROTOCOL_VERSION
         assert headers["Mcp-Method"] == "tools/call"
         assert headers["Mcp-Name"] == "echo" == body["params"]["name"]
+        # `_meta` belongs inside `params`: the schema declares it a required member
+        # of RequestParams, not of the JSON-RPC envelope.
         assert (
             headers["MCP-Protocol-Version"]
-            == (body["_meta"]["io.modelcontextprotocol/protocolVersion"])
+            == (body["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"])
         )
         # Both response shapes are legal, so both must be advertised.
         assert "application/json" in headers["Accept"]
@@ -386,7 +388,9 @@ class TestStreamableHTTPConformance:
         client, http = _http_client([response])
         await client.list_tools()
 
-        meta = http.requests[0]["body"]["_meta"]
+        body = http.requests[0]["body"]
+        assert "_meta" not in body, "_meta belongs in params, not the envelope"
+        meta = body["params"]["_meta"]
         assert meta["io.modelcontextprotocol/protocolVersion"] == PROTOCOL_VERSION
         assert meta["io.modelcontextprotocol/clientInfo"] == CLIENT_INFO
         assert "io.modelcontextprotocol/clientCapabilities" in meta

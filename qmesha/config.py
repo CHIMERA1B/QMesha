@@ -19,11 +19,17 @@ class QMeshaSettings(BaseSettings):
         env_file_encoding="utf-8",
         env_prefix="QMESHA_",
         case_sensitive=False,
+        # Unrelated keys are ignored rather than rejected. `env_prefix` filters
+        # process environment variables, but keys read from a .env file are not
+        # filtered the same way, so forbidding extras means that any project
+        # whose .env also holds unrelated settings (the normal case) would fail
+        # at import time with a Pydantic traceback before QMesha runs at all.
+        extra="ignore",
     )
 
     # ── Application ────────────────────────────────────────────
     app_name: str = "QMesha"
-    version: str = "1.0.0"
+    version: str = "0.1.0"
     debug: bool = False
     log_level: str = "INFO"
 
@@ -58,6 +64,11 @@ class QMeshaSettings(BaseSettings):
     chroma_collection: str = "qmesha_memory"
 
     # ── Redis ──────────────────────────────────────────────────
+    # Reserved for the durable approval queue on the roadmap. No code connects to
+    # Redis yet, so nothing needs to be listening at this address; the client
+    # library is deliberately not a dependency until it is actually used.
+    # Reserved for the planned durable task queue. Nothing connects to Redis
+    # today, so no Redis instance is required to run QMesha.
     redis_url: str = "redis://localhost:6379/0"
 
     # ── x402 Commerce ──────────────────────────────────────────

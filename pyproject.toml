@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qmesha"
-version = "1.0.0"
-description = "QMesha — The Open Agentic Platform for building, orchestrating, and self-improving agent economies"
+version = "0.1.0"
+description = "MCP-native agent middleware with governance enforced in code: spending limits that refuse, auditable decision provenance, and local-first Markdown memory"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -14,13 +14,15 @@ authors = [
     { name = "CHIMERA1B" },
 ]
 keywords = [
-    "agentic-ai",
     "mcp",
+    "model-context-protocol",
+    "agentic-ai",
+    "multi-agent",
+    "ai-governance",
+    "llm-orchestration",
     "langgraph",
-    "x402",
-    "self-improving-agents",
-    "hotl",
-    "agent-economy",
+    "local-first",
+    "human-in-the-loop",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -29,8 +31,11 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3 :: Only",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Software Development :: Libraries :: Application Frameworks",
+    "Typing :: Typed",
 ]
 dependencies = [
     "langgraph>=0.2.0",
@@ -52,11 +57,9 @@ dependencies = [
     "networkx>=3.3",
     "numpy>=1.26.0",
     "chromadb>=0.5.0",
-    "redis>=5.0.0",
     "stripe>=10.0.0",
     "python-dotenv>=1.0.0",
     "pyyaml>=6.0.0",
-    "jinja2>=3.1.0",
 ]
 
 [project.optional-dependencies]
@@ -73,6 +76,9 @@ dev = [
 
 [project.scripts]
 qmesha = "qmesha.cli:app"
+# The entry point MCP clients launch. Deliberately separate from the `qmesha`
+# CLI so a client's stdio channel carries nothing but protocol traffic.
+qmesha-mcp = "qmesha.mcp_servers.stdio_server:main"
 
 [project.urls]
 Homepage = "https://github.com/CHIMERA1B/QMesha"

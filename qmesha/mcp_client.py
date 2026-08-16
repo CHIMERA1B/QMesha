@@ -41,8 +41,50 @@ logger = structlog.get_logger(__name__)
 PROTOCOL_VERSION = "2026-07-28"
 LEGACY_PROTOCOL_VERSION = "2025-06-18"
 
-CLIENT_INFO: dict[str, Any] = {"name": "qmesha", "version": "1.0.0"}
+
+def _client_version() -> str:
+    """
+    Version reported to servers during negotiation.
+
+    Read from installed package metadata rather than restated as a literal, so
+    it cannot drift from ``pyproject.toml``. Deliberately not imported from
+    ``qmesha/__init__.py``: that module pulls in the orchestrator, and this
+    client is useful on its own without paying for the LangGraph import.
+    """
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("qmesha")
+    except PackageNotFoundError:  # pragma: no cover - running from a source tree
+        return "0.0.0+unknown"
+
+
+CLIENT_INFO: dict[str, Any] = {"name": "qmesha", "version": _client_version()}
 CLIENT_CAPABILITIES: dict[str, Any] = {}
+
+META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion"
+META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo"
+META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+
+
+def _with_request_meta(params: dict[str, Any]) -> dict[str, Any]:
+    """
+    Attach the per-request metadata this revision requires.
+
+    Per the schema, ``_meta`` is a required member of ``RequestParams`` — it
+    belongs inside ``params``, not at the top level of the JSON-RPC envelope, and
+    it is required on every request because there is no handshake to establish it
+    once. Both transports must apply it: a strict modern server rejects a request
+    without it, and stdio is the transport local clients use.
+    """
+    enriched = dict(params)
+    meta = dict(enriched.get("_meta") or {})
+    meta.setdefault(META_PROTOCOL_VERSION, PROTOCOL_VERSION)
+    meta.setdefault(META_CLIENT_INFO, CLIENT_INFO)
+    meta.setdefault(META_CLIENT_CAPABILITIES, CLIENT_CAPABILITIES)
+    enriched["_meta"] = meta
+    return enriched
+
 
 # JSON-RPC error codes. -32020 is allocated by the MCP specification; the
 # remainder are standard JSON-RPC 2.0.
@@ -248,6 +290,10 @@ class StdioTransport(MCPTransport):
         self.cwd = cwd
         self._process: asyncio.subprocess.Process | None = None
         self._lock = asyncio.Lock()
+        # Era is a property of the server, not of a request, so it is probed once
+        # and cached for the lifetime of the process. None means "not yet probed".
+        self._legacy_negotiated: bool | None = None
+        self._legacy_protocol_version: str | None = None
 
     async def _ensure_process(self) -> asyncio.subprocess.Process:
         if self._process is not None and self._process.returncode is None:
@@ -269,6 +315,83 @@ class StdioTransport(MCPTransport):
         return self._process
 
     async def request(self, method: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
+        """
+        Send one JSON-RPC request, negotiating the server's era on first use.
+
+        The specification's stdio backward-compatibility rule is to probe with
+        ``server/discover`` and fall back to the legacy ``initialize`` handshake on
+        any error that is not a recognized modern error.
+        """
+        if self._legacy_negotiated is None and method not in {"server/discover", "initialize"}:
+            await self._detect_era(timeout)
+        return await self._send(method, params, timeout)
+
+    async def _detect_era(self, timeout: float) -> None:
+        """Probe once with ``server/discover``, falling back to ``initialize``."""
+        try:
+            message = await self._send("server/discover", {}, timeout)
+        except MCPTransportError:
+            # A transport failure says nothing about the server's era, so leave it
+            # undetermined rather than caching a wrong answer.
+            raise
+        if "error" not in message:
+            self._legacy_negotiated = False
+            logger.debug("mcp_stdio_era", era="modern", via="server/discover")
+            return
+
+        # An error to the probe means discovery is unimplemented, which suggests a
+        # legacy server. The handshake below confirms or refutes that.
+        logger.debug("mcp_stdio_era_probe_failed", error=message.get("error"))
+        try:
+            handshake = await self._send(
+                "initialize",
+                {
+                    "protocolVersion": LEGACY_PROTOCOL_VERSION,
+                    "capabilities": CLIENT_CAPABILITIES,
+                    "clientInfo": CLIENT_INFO,
+                },
+                timeout,
+            )
+        except MCPTransportError:
+            raise
+        if "error" in handshake:
+            # Neither probe is supported, which is not fatal. The specification makes
+            # server/discover optional *for clients* precisely because any RPC may be
+            # invoked inline, and a minimal server may implement only the tools/*
+            # methods. Assume modern semantics and let the real request decide.
+            self._legacy_negotiated = False
+            logger.debug(
+                "mcp_stdio_era",
+                era="modern",
+                via="assumed",
+                discover_error=message.get("error"),
+                initialize_error=handshake.get("error"),
+            )
+            return
+        self._legacy_negotiated = True
+        result = handshake.get("result") or {}
+        self._legacy_protocol_version = result.get("protocolVersion")
+        logger.info(
+            "mcp_stdio_era",
+            era="legacy",
+            protocol=self._legacy_protocol_version,
+        )
+        # Legacy servers expect an initialized notification after the handshake.
+        await self._notify("notifications/initialized", {})
+
+    async def _notify(self, method: str, params: dict[str, Any]) -> None:
+        """Send a notification, which by definition receives no response."""
+        async with self._lock:
+            process = await self._ensure_process()
+            if process.stdin is None:  # pragma: no cover
+                return
+            payload = {"jsonrpc": "2.0", "method": method, "params": params}
+            line = json.dumps(payload, separators=(",", ":")) + "\n"
+            with suppress(BrokenPipeError, ConnectionResetError):
+                process.stdin.write(line.encode("utf-8"))
+                await process.stdin.drain()
+
+    async def _send(self, method: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
         # Serialize access: request and response are correlated by id, but
         # interleaving writes on a single pipe would still be unsafe.
         async with self._lock:
@@ -281,7 +404,9 @@ class StdioTransport(MCPTransport):
                 "jsonrpc": "2.0",
                 "id": request_id,
                 "method": method,
-                "params": params,
+                # Legacy servers established context through the handshake and do
+                # not expect per-request metadata; modern servers require it.
+                "params": params if self._legacy_negotiated else _with_request_meta(params),
             }
             line = json.dumps(payload, separators=(",", ":")) + "\n"
             try:
@@ -395,21 +520,16 @@ class StreamableHTTPTransport(MCPTransport):
         return headers
 
     def _build_body(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        body: dict[str, Any] = {
+        # Modern revisions carry protocol metadata per request rather than
+        # establishing it once through a handshake. It belongs inside `params`:
+        # the schema declares `_meta` as a required member of `RequestParams`.
+        modern = self._protocol_version == PROTOCOL_VERSION
+        return {
             "jsonrpc": "2.0",
             "id": str(uuid.uuid4()),
             "method": method,
-            "params": params,
+            "params": _with_request_meta(params) if modern else params,
         }
-        if self._protocol_version == PROTOCOL_VERSION:
-            # Modern revisions carry protocol metadata per request instead of
-            # establishing it once through an initialize handshake.
-            body["_meta"] = {
-                "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-                "io.modelcontextprotocol/clientInfo": CLIENT_INFO,
-                "io.modelcontextprotocol/clientCapabilities": CLIENT_CAPABILITIES,
-            }
-        return body
 
     async def request(self, method: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
         client = self._ensure_client()
